@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Souvenir</title>
+<style>
+  :root {
+    --noir: #000;
+    --gris: #8a8a8a;
+    --blanc: #f2f2f2;
+  }
+  * { box-sizing: border-box; margin: 0; }
+  html, body { height: 100%; background: var(--noir); overflow: hidden; }
+  body {
+    font-family: Georgia, "Times New Roman", serif;
+    color: var(--blanc);
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  /* Flou abstrait en noir et blanc */
+  .flou { position: fixed; inset: 0; filter: blur(70px) grayscale(1); opacity: .9; }
+  .tache {
+    position: absolute; border-radius: 50%;
+    background: radial-gradient(circle, var(--blanc) 0%, transparent 70%);
+    animation: derive 28s ease-in-out infinite alternate;
+  }
+  .t1 { width: 70vmax; height: 70vmax; left: -20vmax; top: -15vmax; opacity: .55; }
+  .t2 { width: 55vmax; height: 55vmax; right: -18vmax; top: 25vh; opacity: .35; animation-duration: 36s; animation-delay: -9s; }
+  .t3 { width: 45vmax; height: 45vmax; left: 10vw; bottom: -20vmax; opacity: .45; animation-duration: 32s; animation-delay: -17s; }
+  @keyframes derive {
+    from { transform: translate(0, 0) scale(1); }
+    to   { transform: translate(12vw, -8vh) scale(1.25); }
+  }
+
+  /* Grain léger pour l'effet pellicule */
+  .grain {
+    position: fixed; inset: 0; pointer-events: none; opacity: .18; mix-blend-mode: overlay;
+    background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='200' height='200'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 1 0'/></filter><rect width='200' height='200' filter='url(%23n)'/></svg>");
+  }
+
+  main {
+    position: relative; height: 100%;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 2.2rem; padding: calc(2rem + env(safe-area-inset-top, 0px)) 2rem calc(2rem + env(safe-area-inset-bottom, 0px));
+    text-align: center;
+  }
+  .consigne {
+    font-size: clamp(1.25rem, 5vw, 1.7rem); line-height: 1.5; font-style: italic;
+    max-width: 18em; text-shadow: 0 0 30px rgba(0,0,0,.6);
+  }
+  button {
+    font: inherit; font-size: 1.05rem; color: var(--noir);
+    background: var(--blanc); border: 0; border-radius: 999px;
+    padding: .9rem 2.4rem; cursor: pointer;
+    box-shadow: 0 0 40px rgba(242,242,242,.35);
+  }
+  button:focus-visible { outline: 2px solid var(--blanc); outline-offset: 4px; }
+  .etat { font-size: .95rem; color: var(--gris); min-height: 1.4em; }
+  .ecoute .consigne, .ecoute button { display: none; }
+
+  /* Pendant l'écoute, le flou respire un peu plus */
+  .ecoute .tache { animation-duration: 16s; }
+
+  @media (prefers-reduced-motion: reduce) {
+    .tache { animation: none; }
+  }
+</style>
+</head>
+<body>
+  <div class="flou" aria-hidden="true">
+    <div class="tache t1"></div>
+    <div class="tache t2"></div>
+    <div class="tache t3"></div>
+  </div>
+  <div class="grain" aria-hidden="true"></div>
+
+  <main id="scene">
+    <p class="consigne">Augmente le son.<br>Ferme les yeux.</p>
+    <button id="lancer" type="button">Écouter</button>
+    <p class="etat" id="etat" role="status"></p>
+  </main>
+
+<script>
+  // 6 ambiances de collège : mets tes fichiers dans le dossier "sons/" avec ces noms
+  const SONS = [
+    "sons/cour-de-recre.mp3",
+    "sons/sonnerie.mp3",
+    "sons/brouhaha-classes.mp3",
+    "sons/chaises.mp3",
+    "sons/rires.mp3",
+    "sons/colere-prof.mp3"
+  ];
+  const DUREE = 10 * 60 * 1000; // 10 minutes
+  const CLE = "souvenir-college";
+
+  const etat = document.getElementById("etat");
+  const scene = document.getElementById("scene");
+
+  // Pour tester : ajoute ?reset à la fin de l'adresse pour tirer un nouveau mélange
+  if (location.search.includes("reset")) {
+    try { localStorage.removeItem(CLE); } catch (e) {}
+  }
+
+  function lire() {
+    try { return JSON.parse(localStorage.getItem(CLE)); } catch (e) { return null; }
+  }
+  function ecrire(v) {
+    try { localStorage.setItem(CLE, JSON.stringify(v)); } catch (e) {}
+  }
+  const cle = (mix) => mix.map(m => m.i).sort().join("-");
+
+  // Tire un mélange : de 1 à 6 sons parmi les 6, chacun avec un volume différent
+  function tirerMix() {
+    const ordre = SONS.map((_, i) => i).sort(() => Math.random() - 0.5);
+    const nb = 1 + Math.floor(Math.random() * SONS.length);
+    return ordre.slice(0, nb).map(i => ({
+      i,
+      v: Math.round((0.35 + Math.random() * 0.65) * 100) / 100
+    }));
+  }
+
+  // Le même mélange pendant 10 min, un autre ensuite
+  function choisir() {
+    const memo = lire();
+    const maintenant = Date.now();
+    if (memo && maintenant - memo.debut < DUREE && Array.isArray(memo.mix)) {
+      return memo.mix;
+    }
+    let mix, essais = 0;
+    do { mix = tirerMix(); essais++; }
+    while (memo && memo.mix && cle(mix) === cle(memo.mix) && essais < 20);
+    ecrire({ mix, debut: maintenant });
+    return mix;
+  }
+
+  document.getElementById("lancer").addEventListener("click", async () => {
+    const pistes = choisir().map(({ i, v }) => {
+      const a = new Audio(SONS[i]);
+      a.loop = true;
+      a.volume = v;
+      return a;
+    });
+    const res = await Promise.allSettled(pistes.map(a => a.play()));
+    const ok = res.filter(r => r.status === "fulfilled").length;
+    if (ok > 0) {
+      scene.classList.add("ecoute");
+      etat.textContent = "";
+    } else {
+      etat.textContent = "Aucun son trouvé. Vérifie le dossier « sons » et les noms des fichiers.";
+    }
+  });
+</script>
+</body>
+</html>
